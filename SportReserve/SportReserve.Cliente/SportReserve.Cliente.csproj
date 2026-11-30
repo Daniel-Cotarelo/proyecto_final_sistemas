@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    CLIENTE de SportReserve (Windows Forms, .NET 8).
+    NO comparte ninguna librería con el servidor: todo lo que sabe de la API lo saca de
+    OpenAPI\swagger.json (la especificación que publica el servidor con Swagger).
+    OpenAPI\swagger.json se descarga del servidor arrancado: http://localhost:5068/swagger/v1/swagger.json
+    (si se cambia la API, se vuelve a descargar y se recompila el cliente).
+    Al compilar el cliente, NSwag lee ese fichero y GENERA automáticamente:
+      - la clase SportReserveApi (un método async por cada endpoint)
+      - los modelos (Instalacion, Reserva, Franja, TipoInstalacion, ProblemDetails)
+      - ApiException (errores HTTP)
+    El código generado queda en obj\swaggerClient.cs (no se edita a mano).
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Client" Version="8.0.11">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="NSwag.ApiDescription.Client" Version="14.1.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Referencia OpenAPI: es lo mismo que añade Visual Studio con "Agregar > Servicio conectado > OpenAPI" -->
+    <OpenApiReference Include="OpenAPI\swagger.json" CodeGenerator="NSwagCSharp" Namespace="SportReserve.Cliente.Api" ClassName="SportReserveApi">
+      <Options>/JsonLibrary:SystemTextJson /GenerateClientInterfaces:false</Options>
+    </OpenApiReference>
+  </ItemGroup>
+
+</Project>

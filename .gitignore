@@ -1,8 +1,13 @@
-﻿################################################################################
-# Este archivo .gitignore ha sido creado automáticamente por Microsoft(R) Visual Studio.
+################################################################################
+# Ficheros que no se suben al repositorio
 ################################################################################
 
-/.vs
-/SportReserve/.vs/SportReserve.slnx
-/SportReserve/SportReserve.Servidor/bin/Debug/net8.0
-/SportReserve/SportReserve.Servidor/obj
+.vs/
+bin/
+obj/
+*.user
+
+# Base de datos SQLite: se crea sola al arrancar el servidor
+*.db
+*.db-shm
+*.db-wal

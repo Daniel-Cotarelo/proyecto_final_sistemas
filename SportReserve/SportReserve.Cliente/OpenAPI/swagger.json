@@ -1,0 +1,680 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "SportReserve API",
+    "description": "API REST para gestionar instalaciones deportivas y sus reservas. Proyecto final de Sistemas Distribuidos y Programación en Paralelo.",
+    "version": "v1"
+  },
+  "paths": {
+    "/api/instalaciones": {
+      "get": {
+        "tags": [
+          "Instalaciones"
+        ],
+        "summary": "Lista todas las instalaciones.",
+        "operationId": "ConsultarInstalaciones",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Instalacion"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Instalaciones"
+        ],
+        "summary": "Crea una instalación nueva.",
+        "operationId": "CrearInstalacion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Instalacion"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Instalacion"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Instalacion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Instalacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/instalaciones/{id}": {
+      "get": {
+        "tags": [
+          "Instalaciones"
+        ],
+        "summary": "Devuelve una instalación por su Id.",
+        "operationId": "ConsultarInstalacion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Instalacion"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Instalaciones"
+        ],
+        "summary": "Modifica una instalación existente.",
+        "operationId": "ModificarInstalacion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Instalacion"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Instalacion"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Instalacion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Instalacion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Instalaciones"
+        ],
+        "summary": "Elimina una instalación (solo si no tiene reservas).",
+        "operationId": "EliminarInstalacion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reservas": {
+      "get": {
+        "tags": [
+          "Reservas"
+        ],
+        "summary": "Lista las reservas. Si se indica usuario, solo las de ese usuario.",
+        "operationId": "ConsultarReservas",
+        "parameters": [
+          {
+            "name": "usuario",
+            "in": "query",
+            "description": "Nombre del usuario (opcional).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Reserva"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Reservas"
+        ],
+        "summary": "Crea una reserva. Devuelve 409 si esa hora ya está reservada.",
+        "operationId": "CrearReserva",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reserva"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reserva"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reserva"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reserva"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reservas/{id}": {
+      "get": {
+        "tags": [
+          "Reservas"
+        ],
+        "summary": "Devuelve una reserva por su Id.",
+        "operationId": "ConsultarReserva",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reserva"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Reservas"
+        ],
+        "summary": "Cambia la instalación, fecha u hora de una reserva.",
+        "operationId": "ModificarReserva",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reserva"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reserva"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reserva"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reserva"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Reservas"
+        ],
+        "summary": "Cancela (elimina) una reserva.",
+        "operationId": "EliminarReserva",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reservas/disponibilidad": {
+      "get": {
+        "tags": [
+          "Reservas"
+        ],
+        "summary": "Horas del día (9 a 20) de una instalación y si están libres.",
+        "operationId": "ConsultarDisponibilidad",
+        "parameters": [
+          {
+            "name": "instalacionId",
+            "in": "query",
+            "description": "Instalación a consultar.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "fecha",
+            "in": "query",
+            "description": "Día (aaaa-mm-dd).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "excluirReserva",
+            "in": "query",
+            "description": "Id de una reserva que no cuenta como ocupada (para modificarla).",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Franja"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Franja": {
+        "type": "object",
+        "properties": {
+          "hora": {
+            "type": "integer",
+            "description": "Hora de inicio (9 a 20).",
+            "format": "int32"
+          },
+          "disponible": {
+            "type": "boolean",
+            "description": "True si está libre, la instalación está activa y la hora no ha pasado."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Una hora del día y si se puede reservar o no."
+      },
+      "Instalacion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador (lo asigna la base de datos).",
+            "format": "int32"
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre visible, por ejemplo \"Pista de pádel 1\".",
+            "nullable": true
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoInstalacion"
+          },
+          "precioHora": {
+            "type": "number",
+            "description": "Precio de una hora de reserva, en euros.",
+            "format": "double"
+          },
+          "activa": {
+            "type": "boolean",
+            "description": "Si es false, la instalación no admite reservas (por ejemplo, en mantenimiento)."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Una instalación deportiva que se puede reservar (pista, campo...).\r\nSe guarda en la tabla `Instalaciones` de la base de datos."
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "instance": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": {}
+      },
+      "Reserva": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador (lo asigna la base de datos).",
+            "format": "int32"
+          },
+          "instalacionId": {
+            "type": "integer",
+            "description": "Instalación reservada.",
+            "format": "int32"
+          },
+          "usuario": {
+            "type": "string",
+            "description": "Nombre del usuario que reserva.",
+            "nullable": true
+          },
+          "fecha": {
+            "type": "string",
+            "description": "Día de la reserva (formato aaaa-mm-dd).",
+            "format": "date"
+          },
+          "hora": {
+            "type": "integer",
+            "description": "Hora de inicio (de 9 a 20; cada reserva dura una hora).",
+            "format": "int32"
+          },
+          "precio": {
+            "type": "number",
+            "description": "Precio cobrado (lo calcula el servidor a partir de la instalación).",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Reserva de una instalación para una hora concreta de un día.\r\nSe guarda en la tabla `Reservas`. La base de datos impide que existan\r\ndos reservas con la misma instalación, fecha y hora (índice único)."
+      },
+      "TipoInstalacion": {
+        "enum": [
+          "Padel",
+          "Tenis",
+          "Futbol",
+          "Baloncesto"
+        ],
+        "type": "string",
+        "description": "Deportes disponibles. En el JSON viajan como texto (\"Padel\", \"Tenis\"...)."
+      }
+    }
+  }
+}

@@ -1,413 +1,265 @@
-﻿using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using SportReserve.Servidor.Models;
 
 namespace SportReserve.Servidor.Datos
 {
+    /// <summary>
+    /// CAPA DE NEGOCIO Y ACCESO A DATOS.
+    /// Contiene todas las reglas (horario, fechas pasadas, instalaciones activas...) y lee/escribe
+    /// la base de datos a través de Entity Framework Core. TODO es asíncrono (async/await).
+    ///
+    /// ======================= GESTIÓN DEL RECURSO COMPARTIDO =======================
+    /// El recurso compartido es la BASE DE DATOS: todas las peticiones de todos los clientes
+    /// leen y escriben en las mismas tablas, y ASP.NET atiende cada petición en un hilo distinto.
+    ///
+    /// Peligro (condición de carrera): dos usuarios reservan la misma pista, día y hora a la vez.
+    ///   Petición A: ¿está libre? → SÍ          Petición B: ¿está libre? → SÍ
+    ///   Petición A: INSERT                     Petición B: INSERT   → ¡doble reserva!
+    ///
+    /// Se protege con DOS capas:
+    ///   1) SemaphoreSlim (lo visto en clase): solo UNA petición a la vez puede ejecutar
+    ///      "comprobar + guardar" de reservas. Es como un lock, pero admite await.
+    ///      Es "static" porque AlmacenDatos se crea de nuevo en cada petición (Scoped):
+    ///      el semáforo tiene que ser el MISMO para todas.
+    ///   2) Índice único en la base de datos (InstalacionId, Fecha, Hora): aunque el semáforo
+    ///      se desactive o haya varios servidores, la base de datos rechaza la segunda reserva.
+    /// ===============================================================================
+    /// </summary>
     public class AlmacenDatos
     {
-        private readonly string ruta;
-        private readonly object bloqueo = new object();
+        public const int HoraApertura = 9;
+        public const int HoraCierre = 21;
 
-        private readonly JsonSerializerOptions opciones =
-            new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-            };
+        private static readonly SemaphoreSlim semaforo = new SemaphoreSlim(1, 1);
 
-        public AlmacenDatos(IWebHostEnvironment entorno)
+        private readonly SportReserveContext db;
+        private readonly ILogger<AlmacenDatos> log;
+        private readonly bool usarSemaforo;
+
+        public AlmacenDatos(SportReserveContext db, IConfiguration configuracion, ILogger<AlmacenDatos> log)
         {
-            ruta = Path.Combine(
-                entorno.ContentRootPath,
-                "Datos",
-                "datos.json");
+            this.db = db;
+            this.log = log;
+            usarSemaforo = configuracion.GetValue("Concurrencia:UsarSemaforo", true);
+        }
 
-            Directory.CreateDirectory(
-                Path.GetDirectoryName(ruta)!);
-
-            lock (bloqueo)
+        /// <summary>
+        /// Ejecuta una operación de escritura de reservas en exclusión mutua.
+        /// await WaitAsync() espera su turno SIN bloquear el hilo; finally garantiza que se libera.
+        /// </summary>
+        private async Task<T> EnExclusionAsync<T>(Func<Task<T>> operacion)
+        {
+            if (usarSemaforo) await semaforo.WaitAsync();
+            try
             {
-                if (!File.Exists(ruta))
-                {
-                    EstadoDatos datos = new EstadoDatos();
-
-                    datos.Instalaciones.Add(new Instalacion
-                    {
-                        Id = 1,
-                        Nombre = "Pista de pádel 1",
-                        Tipo = TipoInstalacion.Padel,
-                        PrecioHora = 12
-                    });
-
-                    datos.Instalaciones.Add(new Instalacion
-                    {
-                        Id = 2,
-                        Nombre = "Pista de tenis 1",
-                        Tipo = TipoInstalacion.Tenis,
-                        PrecioHora = 10
-                    });
-
-                    datos.Instalaciones.Add(new Instalacion
-                    {
-                        Id = 3,
-                        Nombre = "Campo de fútbol 1",
-                        Tipo = TipoInstalacion.Futbol,
-                        PrecioHora = 30
-                    });
-
-                    datos.Instalaciones.Add(new Instalacion
-                    {
-                        Id = 4,
-                        Nombre = "Pista de baloncesto 1",
-                        Tipo = TipoInstalacion.Baloncesto,
-                        PrecioHora = 15
-                    });
-
-                    Guardar(datos);
-                }
+                return await operacion();
             }
-        }
-
-        // Leer el recurso compartido.
-        private EstadoDatos Cargar()
-        {
-            string json = File.ReadAllText(ruta);
-
-            return JsonSerializer.Deserialize<EstadoDatos>(
-                json, opciones)
-                ?? throw new InvalidDataException(
-                    "Archivo de datos no válido.");
-        }
-
-        // Guardar el recurso compartido.
-        private void Guardar(EstadoDatos datos)
-        {
-            string json = JsonSerializer.Serialize(
-                datos, opciones);
-
-            string temporal = ruta + ".tmp";
-
-            File.WriteAllText(temporal, json);
-            File.Move(temporal, ruta, true);
+            finally
+            {
+                if (usarSemaforo) semaforo.Release();
+            }
         }
 
         // ===============================
         // GESTIÓN DE INSTALACIONES
         // ===============================
 
-        public List<Instalacion> ObtenerInstalaciones()
+        public Task<List<Instalacion>> ObtenerInstalacionesAsync() =>
+            db.Instalaciones.AsNoTracking().OrderBy(i => i.Id).ToListAsync();
+
+        public Task<Instalacion?> ObtenerInstalacionAsync(int id) =>
+            db.Instalaciones.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id);
+
+        public async Task<Instalacion> CrearInstalacionAsync(Instalacion instalacion)
         {
-            lock (bloqueo)
-            {
-                return Cargar().Instalaciones;
-            }
+            ValidarInstalacion(instalacion);
+            instalacion.Id = 0;                         // el Id lo pone la base de datos
+            instalacion.Nombre = instalacion.Nombre.Trim();
+            instalacion.PrecioHora = Math.Round(instalacion.PrecioHora, 2);   // céntimos
+            db.Instalaciones.Add(instalacion);
+            await db.SaveChangesAsync();                // INSERT INTO Instalaciones ...
+            log.LogInformation("Instalación creada: {Id} {Nombre}", instalacion.Id, instalacion.Nombre);
+            return instalacion;
         }
 
-        public Instalacion CrearInstalacion(
-            Instalacion instalacion)
+        public async Task<Instalacion> ModificarInstalacionAsync(int id, Instalacion datos)
         {
-            lock (bloqueo)
-            {
-                EstadoDatos datos = Cargar();
+            Instalacion actual = await db.Instalaciones.FindAsync(id)
+                ?? throw new KeyNotFoundException("La instalación no existe.");
 
-                ValidarInstalacion(instalacion);
+            ValidarInstalacion(datos);
+            actual.Nombre = datos.Nombre.Trim();
+            actual.Tipo = datos.Tipo;
+            actual.PrecioHora = Math.Round(datos.PrecioHora, 2);
+            actual.Activa = datos.Activa;
 
-                int mayorId = datos.Instalaciones.Count == 0
-                    ? 0
-                    : datos.Instalaciones.Max(i => i.Id);
-
-                instalacion.Id = Math.Max(
-                    datos.SiguienteIdInstalacion,
-                    mayorId + 1);
-
-                datos.SiguienteIdInstalacion =
-                    instalacion.Id + 1;
-
-                datos.Instalaciones.Add(instalacion);
-
-                Guardar(datos);
-
-                return instalacion;
-            }
+            await db.SaveChangesAsync();                // UPDATE Instalaciones SET ... WHERE Id = id
+            return actual;
         }
 
-        public Instalacion ModificarInstalacion(
-            int id, Instalacion instalacion)
+        public async Task EliminarInstalacionAsync(int id)
         {
-            lock (bloqueo)
-            {
-                EstadoDatos datos = Cargar();
+            Instalacion instalacion = await db.Instalaciones.FindAsync(id)
+                ?? throw new KeyNotFoundException("La instalación no existe.");
 
-                Instalacion? actual =
-                    datos.Instalaciones.Find(i => i.Id == id);
+            if (await db.Reservas.AnyAsync(r => r.InstalacionId == id))
+                throw new InvalidOperationException("No se puede eliminar una instalación con reservas.");
 
-                if (actual == null)
-                {
-                    throw new KeyNotFoundException(
-                        "La instalación no existe.");
-                }
-
-                ValidarInstalacion(instalacion);
-
-                actual.Nombre = instalacion.Nombre;
-                actual.Tipo = instalacion.Tipo;
-                actual.PrecioHora = instalacion.PrecioHora;
-                actual.Activa = instalacion.Activa;
-
-                Guardar(datos);
-
-                return actual;
-            }
+            db.Instalaciones.Remove(instalacion);
+            await db.SaveChangesAsync();                // DELETE FROM Instalaciones WHERE Id = id
         }
 
-        public void EliminarInstalacion(int id)
-        {
-            lock (bloqueo)
-            {
-                EstadoDatos datos = Cargar();
-
-                Instalacion? instalacion =
-                    datos.Instalaciones.Find(i => i.Id == id);
-
-                if (instalacion == null)
-                {
-                    throw new KeyNotFoundException(
-                        "La instalación no existe.");
-                }
-
-                bool tieneReservas = datos.Reservas.Exists(
-                    r => r.InstalacionId == id);
-
-                if (tieneReservas)
-                {
-                    throw new InvalidOperationException(
-                        "No se puede eliminar una instalación con reservas.");
-                }
-
-                datos.Instalaciones.Remove(instalacion);
-
-                Guardar(datos);
-            }
-        }
-
-        private void ValidarInstalacion(
-            Instalacion instalacion)
+        private static void ValidarInstalacion(Instalacion instalacion)
         {
             if (string.IsNullOrWhiteSpace(instalacion.Nombre))
-            {
-                throw new ArgumentException(
-                    "Debes indicar un nombre.");
-            }
-
+                throw new ArgumentException("Debes indicar un nombre.");
+            if (instalacion.Nombre.Trim().Length > 60)
+                throw new ArgumentException("El nombre no puede tener más de 60 caracteres.");
             if (instalacion.PrecioHora < 0)
-            {
-                throw new ArgumentException(
-                    "El precio no puede ser negativo.");
-            }
-
-            if (!Enum.IsDefined(
-                typeof(TipoInstalacion), instalacion.Tipo))
-            {
-                throw new ArgumentException(
-                    "El tipo de instalación no es válido.");
-            }
+                throw new ArgumentException("El precio no puede ser negativo.");
+            if (!Enum.IsDefined(typeof(TipoInstalacion), instalacion.Tipo))
+                throw new ArgumentException("El tipo de instalación no es válido.");
         }
 
         // ===============================
         // GESTIÓN DE RESERVAS
         // ===============================
 
-        public List<Reserva> ObtenerReservas()
+        public Task<List<Reserva>> ObtenerReservasAsync(string? usuario)
         {
-            lock (bloqueo)
+            IQueryable<Reserva> consulta = db.Reservas.AsNoTracking();
+
+            if (!string.IsNullOrWhiteSpace(usuario))
             {
-                return Cargar().Reservas;
+                string buscado = usuario.Trim().ToLower();
+                consulta = consulta.Where(r => r.Usuario.ToLower() == buscado);   // WHERE lower(Usuario) = ...
             }
+
+            return consulta.OrderBy(r => r.Fecha).ThenBy(r => r.Hora).ToListAsync();
         }
 
-        public Reserva CrearReserva(Reserva reserva)
+        public Task<Reserva?> ObtenerReservaAsync(int id) =>
+            db.Reservas.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+
+        public async Task<List<Franja>> ObtenerDisponibilidadAsync(int instalacionId, DateOnly fecha, int? excluirReserva)
         {
-            lock (bloqueo)
+            Instalacion instalacion = await db.Instalaciones.AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == instalacionId)
+                ?? throw new KeyNotFoundException("La instalación no existe.");
+
+            // Horas ya ocupadas ese día (una sola consulta a la base de datos)
+            List<int> ocupadas = await db.Reservas.AsNoTracking()
+                .Where(r => r.InstalacionId == instalacionId && r.Fecha == fecha && r.Id != excluirReserva)
+                .Select(r => r.Hora)
+                .ToListAsync();
+
+            var franjas = new List<Franja>();
+            for (int hora = HoraApertura; hora < HoraCierre; hora++)
             {
-                EstadoDatos datos = Cargar();
+                bool pasada = fecha.ToDateTime(new TimeOnly(hora, 0)) <= DateTime.Now;
+                franjas.Add(new Franja
+                {
+                    Hora = hora,
+                    Disponible = instalacion.Activa && !ocupadas.Contains(hora) && !pasada
+                });
+            }
+            return franjas;
+        }
 
-                Instalacion instalacion =
-                    ValidarReserva(datos, reserva);
+        public Task<Reserva> CrearReservaAsync(Reserva reserva) =>
+            EnExclusionAsync(async () =>
+            {
+                // 1) COMPROBAR (pista activa, horario, no en el pasado, franja libre)
+                Instalacion instalacion = await ValidarReservaAsync(reserva, excluirReserva: null);
 
-                reserva.Id = datos.SiguienteIdReserva;
-                datos.SiguienteIdReserva++;
-
+                // 2) MODIFICAR
+                reserva.Id = 0;
+                reserva.Usuario = reserva.Usuario.Trim();
                 reserva.Precio = instalacion.PrecioHora;
+                db.Reservas.Add(reserva);
+                await GuardarReservaAsync(reserva);      // INSERT INTO Reservas ...
 
-                datos.Reservas.Add(reserva);
-
-                Guardar(datos);
-
+                log.LogInformation("Reserva {Id}: {Usuario} · instalación {Inst} · {Fecha} {Hora}:00",
+                    reserva.Id, reserva.Usuario, reserva.InstalacionId, reserva.Fecha, reserva.Hora);
                 return reserva;
-            }
-        }
+            });
 
-        public List<Franja> ObtenerDisponibilidad(
-            int instalacionId, DateOnly fecha,
-            int? excluirReserva = null)
-        {
-            lock (bloqueo)
+        public Task<Reserva> ModificarReservaAsync(int id, Reserva datos) =>
+            EnExclusionAsync(async () =>
             {
-                EstadoDatos datos = Cargar();
+                Reserva actual = await db.Reservas.FindAsync(id)
+                    ?? throw new KeyNotFoundException("La reserva no existe.");
 
-                Instalacion? instalacion =
-                    datos.Instalaciones.Find(
-                        i => i.Id == instalacionId);
+                if (!string.Equals(actual.Usuario, datos.Usuario?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("El usuario no coincide.");
 
-                if (instalacion == null)
-                {
-                    throw new KeyNotFoundException(
-                        "La instalación no existe.");
-                }
+                if (actual.Fecha.ToDateTime(new TimeOnly(actual.Hora, 0)) <= DateTime.Now)
+                    throw new InvalidOperationException("No se puede modificar una reserva pasada.");
 
-                List<Franja> franjas = new List<Franja>();
+                Instalacion instalacion = await ValidarReservaAsync(datos, excluirReserva: id);
 
-                for (int hora = 9; hora < 21; hora++)
-                {
-                    bool ocupada = datos.Reservas.Exists(r =>
-                        r.InstalacionId == instalacionId
-                        && r.Fecha == fecha
-                        && r.Hora == hora
-                        && r.Id != excluirReserva);
-
-                    bool pasada = fecha.ToDateTime(
-                        new TimeOnly(hora, 0)) <= DateTime.Now;
-
-                    franjas.Add(new Franja
-                    {
-                        Hora = hora,
-                        Disponible = instalacion.Activa
-                            && !ocupada && !pasada
-                    });
-                }
-
-                return franjas;
-            }
-        }
-
-        public Reserva ModificarReserva(
-            int id, Reserva reserva)
-        {
-            lock (bloqueo)
-            {
-                EstadoDatos datos = Cargar();
-
-                Reserva? actual = datos.Reservas.Find(
-                    r => r.Id == id);
-
-                if (actual == null)
-                {
-                    throw new KeyNotFoundException(
-                        "La reserva no existe.");
-                }
-
-                if (!string.Equals(actual.Usuario,
-                    reserva.Usuario,
-                    StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new ArgumentException(
-                        "El usuario no coincide.");
-                }
-
-                if (actual.Fecha.ToDateTime(
-                    new TimeOnly(actual.Hora, 0))
-                    <= DateTime.Now)
-                {
-                    throw new InvalidOperationException(
-                        "No se puede modificar una reserva pasada.");
-                }
-
-                Instalacion instalacion =
-                    ValidarReserva(datos, reserva, id);
-
-                actual.InstalacionId = reserva.InstalacionId;
-                actual.Fecha = reserva.Fecha;
-                actual.Hora = reserva.Hora;
+                actual.InstalacionId = datos.InstalacionId;
+                actual.Fecha = datos.Fecha;
+                actual.Hora = datos.Hora;
                 actual.Precio = instalacion.PrecioHora;
-
-                Guardar(datos);
-
+                await GuardarReservaAsync(actual);       // UPDATE Reservas SET ...
                 return actual;
-            }
-        }
+            });
 
-        public void EliminarReserva(int id)
+        public async Task EliminarReservaAsync(int id)
         {
-            lock (bloqueo)
+            Reserva reserva = await db.Reservas.FindAsync(id)
+                ?? throw new KeyNotFoundException("La reserva no existe.");
+
+            db.Reservas.Remove(reserva);
+            await db.SaveChangesAsync();                // DELETE FROM Reservas WHERE Id = id
+        }
+
+        /// <summary>
+        /// Guarda los cambios. Si la base de datos rechaza la fila por el índice único
+        /// (otra petición ha reservado la misma franja justo antes), lo convertimos en un 409.
+        /// </summary>
+        private async Task GuardarReservaAsync(Reserva reserva)
+        {
+            try
             {
-                EstadoDatos datos = Cargar();
-
-                Reserva? reserva = datos.Reservas.Find(
-                    r => r.Id == id);
-
-                if (reserva == null)
-                {
-                    throw new KeyNotFoundException(
-                        "La reserva no existe.");
-                }
-
-                datos.Reservas.Remove(reserva);
-
-                Guardar(datos);
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException ex)
+            {
+                db.Entry(reserva).State = EntityState.Detached;   // descartamos el cambio fallido
+                log.LogWarning("Conflicto detectado por la BASE DE DATOS (índice único): {Mensaje}",
+                    ex.InnerException?.Message ?? ex.Message);
+                throw new InvalidOperationException("La instalación ya está reservada.");
             }
         }
 
-        private Instalacion ValidarReserva(
-            EstadoDatos datos, Reserva reserva,
-            int? excluirReserva = null)
+        private async Task<Instalacion> ValidarReservaAsync(Reserva reserva, int? excluirReserva)
         {
             if (string.IsNullOrWhiteSpace(reserva.Usuario))
-            {
-                throw new ArgumentException(
-                    "Debes indicar un usuario.");
-            }
+                throw new ArgumentException("Debes indicar un usuario.");
+            if (reserva.Usuario.Trim().Length > 40)
+                throw new ArgumentException("El usuario no puede tener más de 40 caracteres.");
+            if (reserva.Hora < HoraApertura || reserva.Hora >= HoraCierre)
+                throw new ArgumentException($"Horario fuera de apertura ({HoraApertura}:00 a {HoraCierre}:00).");
+            if (reserva.Fecha.ToDateTime(new TimeOnly(reserva.Hora, 0)) <= DateTime.Now)
+                throw new ArgumentException("No se puede reservar en el pasado.");
 
-            if (reserva.Hora < 9 || reserva.Hora >= 21)
-            {
-                throw new ArgumentException(
-                    "Horario fuera de apertura.");
-            }
-
-            if (reserva.Fecha.ToDateTime(
-                new TimeOnly(reserva.Hora, 0))
-                <= DateTime.Now)
-            {
-                throw new ArgumentException(
-                    "No se puede reservar en el pasado.");
-            }
-
-            Instalacion? instalacion =
-                datos.Instalaciones.Find(
-                    i => i.Id == reserva.InstalacionId);
-
-            if (instalacion == null)
-            {
-                throw new KeyNotFoundException(
-                    "La instalación no existe.");
-            }
+            Instalacion instalacion = await db.Instalaciones.AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == reserva.InstalacionId)
+                ?? throw new KeyNotFoundException("La instalación no existe.");
 
             if (!instalacion.Activa)
-            {
-                throw new InvalidOperationException(
-                    "La instalación no está activa.");
-            }
+                throw new InvalidOperationException("La instalación no está activa.");
 
-            bool ocupada = datos.Reservas.Exists(r =>
-                r.InstalacionId == reserva.InstalacionId
-                && r.Fecha == reserva.Fecha
-                && r.Hora == reserva.Hora
-                && r.Id != excluirReserva);
+            bool ocupada = await db.Reservas.AnyAsync(r =>
+                r.InstalacionId == reserva.InstalacionId &&
+                r.Fecha == reserva.Fecha &&
+                r.Hora == reserva.Hora &&
+                r.Id != excluirReserva);
 
             if (ocupada)
-            {
-                throw new InvalidOperationException(
-                    "La instalación ya está reservada.");
-            }
+                throw new InvalidOperationException("La instalación ya está reservada.");
 
             return instalacion;
         }

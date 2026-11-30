@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="SportReserve.Cliente/SportReserve.Cliente.csproj" />
   <Project Path="SportReserve.Servidor/SportReserve.Servidor.csproj" />
 </Solution>

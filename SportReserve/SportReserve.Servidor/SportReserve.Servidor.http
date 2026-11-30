@@ -1,6 +1,35 @@
-@SportReserve.Servidor_HostAddress = http://localhost:5068
+### =====================================================================
+### Pruebas manuales de la API (Visual Studio: "Enviar solicitud").
+### También se puede probar todo desde Swagger: http://localhost:5068/swagger
+### =====================================================================
+@servidor = http://localhost:5068
 
-GET {{SportReserve.Servidor_HostAddress}}/weatherforecast/
-Accept: application/json
+### Listar instalaciones
+GET {{servidor}}/api/instalaciones
 
-###
+### Crear una instalación
+POST {{servidor}}/api/instalaciones
+Content-Type: application/json
+
+{ "nombre": "Pista de pádel 2", "tipo": "Padel", "precioHora": 14, "activa": true }
+
+### Disponibilidad de la instalación 1 para una fecha (cambia la fecha a una futura)
+GET {{servidor}}/api/reservas/disponibilidad?instalacionId=1&fecha=2026-12-15
+
+### Reservar (cambia la fecha a una futura)
+POST {{servidor}}/api/reservas
+Content-Type: application/json
+
+{ "instalacionId": 1, "usuario": "Ana", "fecha": "2026-12-15", "hora": 18 }
+
+### Repetir la MISMA reserva -> 409 Conflict (ya está reservada)
+POST {{servidor}}/api/reservas
+Content-Type: application/json
+
+{ "instalacionId": 1, "usuario": "Luis", "fecha": "2026-12-15", "hora": 18 }
+
+### Reservas de un usuario
+GET {{servidor}}/api/reservas?usuario=Ana
+
+### Cancelar la reserva 1
+DELETE {{servidor}}/api/reservas/1
