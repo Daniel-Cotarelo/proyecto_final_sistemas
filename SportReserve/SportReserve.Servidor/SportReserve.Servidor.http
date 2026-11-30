@@ -1,0 +1,6 @@
+@SportReserve.Servidor_HostAddress = http://localhost:5068
+
+GET {{SportReserve.Servidor_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
