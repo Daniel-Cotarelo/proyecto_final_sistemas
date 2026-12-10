@@ -66,6 +66,18 @@ using (var scope = app.Services.CreateScope())
 }
 
 // ---------- 3) Pipeline HTTP ----------
+
+// Registro de cada petición a la API en la consola del servidor:
+//   [10:31:05] GET    /api/reservas/disponibilidad?instalacionId=1&fecha=2026-12-15 -> 200 (4 ms)
+// Así se ve en directo qué endpoint usa el cliente en cada momento (por ejemplo, el refresco cada 5 s).
+app.Use(async (contexto, siguiente) =>
+{
+    var cronometro = System.Diagnostics.Stopwatch.StartNew();
+    await siguiente();
+    if (contexto.Request.Path.StartsWithSegments("/api"))
+        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {contexto.Request.Method,-6} {contexto.Request.Path}{contexto.Request.QueryString} -> {contexto.Response.StatusCode} ({cronometro.ElapsedMilliseconds} ms)");
+});
+
 app.UseSwagger();       // publica /swagger/v1/swagger.json
 app.UseSwaggerUI(c =>   // página interactiva /swagger
 {

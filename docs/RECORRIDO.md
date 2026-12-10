@@ -159,7 +159,7 @@ El cliente **no** tiene ninguna referencia al proyecto del servidor: lo único q
 
 - **Reservar:** elegir instalación y día; las horas se pintan en verde (libre), rojo (ocupada) o gris (pasada o cerrada). Se refresca cada 5 s (`Task.Delay`, asíncrono). Incluye el botón **Lanzar 20 reservas a la vez**.
 - **Mis reservas:** reservas del usuario escrito arriba. Se puede cambiar el día y la hora, o cancelar.
-- **Administración:** alta, edición y baja de instalaciones (CRUD completo).
+- **Administración:** alta, edición y baja de instalaciones (CRUD completo), y tabla con **todas las reservas** de todos los usuarios (`GET /api/reservas` sin `?usuario=`) con botón para cancelarlas.
 
 ---
 

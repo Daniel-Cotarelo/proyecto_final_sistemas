@@ -24,6 +24,12 @@ namespace SportReserve.Cliente.Formularios
         private SportReserveApi? api;                       // ← cliente generado desde OpenAPI
         private List<Instalacion> instalaciones = new();
         private List<Reserva> misReservas = new();
+        private List<Reserva> todasReservas = new();
+
+        // Paleta de la interfaz (la misma que usa el diseñador)
+        private static readonly Color Tinta = Color.FromArgb(24, 43, 56);
+        private static readonly Color Fondo = Color.FromArgb(241, 246, 248);
+        private static readonly Color Verde = Color.FromArgb(15, 112, 89);
         private int? horaSeleccionada;
         private bool ocupado;
         private bool creandoInstalacion;
@@ -41,6 +47,9 @@ namespace SportReserve.Cliente.Formularios
             dtpNuevaFecha.MinDate = DateTime.Today;
             txtUsuario.Text = Environment.UserName;
             cmbTipo.DataSource = Enum.GetValues(typeof(TipoInstalacion));
+
+            foreach (DataGridView tabla in new[] { dgvMisReservas, dgvInstalaciones, dgvTodasReservas })
+                EstilarTabla(tabla);
         }
 
         // ==================================================================
@@ -90,7 +99,9 @@ namespace SportReserve.Cliente.Formularios
                     throw new InvalidOperationException("La dirección del servidor no es válida (ejemplo: http://localhost:5068).");
 
                 http?.Dispose();
-                http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                // 5 minutos: así se puede parar el servidor en un punto de interrupción e ir con F10
+                // sin que el cliente corte la petición. Si el servidor está apagado, el error llega al instante.
+                http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
                 api = new SportReserveApi(url, http);            // ← así se usa la clase generada
 
                 await CargarInstalacionesAsync();
@@ -119,6 +130,7 @@ namespace SportReserve.Cliente.Formularios
             if (api == null) return;
             if (tabs.SelectedTab == tabMisReservas) await CargarMisReservasAsync();
             else if (tabs.SelectedTab == tabReservar) await CargarDisponibilidadAsync(silencioso: true);
+            else if (tabs.SelectedTab == tabAdmin) await CargarTodasReservasAsync();
         }
 
         // ==================================================================
@@ -212,26 +224,21 @@ namespace SportReserve.Cliente.Formularios
             {
                 bool pasada = dtpFecha.Value.Date.AddHours(franja.Hora) <= DateTime.Now;
                 string estado = franja.Disponible ? "Libre" : pasada || !instalacion.Activa ? "No disponible" : "Ocupada";
-                Color color = franja.Disponible ? Color.FromArgb(46, 125, 50)
-                            : pasada || !instalacion.Activa ? Color.FromArgb(158, 158, 158)
-                            : Color.FromArgb(211, 47, 47);
 
                 var boton = new Button
                 {
-                    Text = $"{franja.Hora:00}:00{Environment.NewLine}{estado}",
+                    Text = $"{franja.Hora:00}:00 - {franja.Hora + 1:00}:00{Environment.NewLine}{estado}",
                     Tag = franja.Hora,
                     // LogicalToDeviceUnits: tamaño ajustado al zoom de la pantalla (125 %, 150 %...)
-                    Size = new Size(LogicalToDeviceUnits(120), LogicalToDeviceUnits(64)),
-                    Margin = new Padding(LogicalToDeviceUnits(6)),
+                    Size = new Size(LogicalToDeviceUnits(122), LogicalToDeviceUnits(64)),
+                    Margin = new Padding(LogicalToDeviceUnits(5)),
                     FlatStyle = FlatStyle.Flat,
-                    BackColor = color,
-                    ForeColor = Color.White,
                     Font = new Font("Segoe UI", 10F, FontStyle.Bold),
                     Enabled = franja.Disponible,
-                    Cursor = Cursors.Hand
+                    Cursor = Cursors.Hand,
+                    UseVisualStyleBackColor = false
                 };
-                boton.FlatAppearance.BorderSize = horaSeleccionada == franja.Hora ? 4 : 0;
-                boton.FlatAppearance.BorderColor = Color.Gold;
+                PintarBotonHora(boton, franja.Disponible, pasada || !instalacion.Activa, horaSeleccionada == franja.Hora);
                 boton.Click += (_, _) => SeleccionarHora(franja.Hora);
                 flpHoras.Controls.Add(boton);
             }
@@ -239,17 +246,39 @@ namespace SportReserve.Cliente.Formularios
 
             if (horaSeleccionada is int h && !franjas.Any(f => f.Hora == h && f.Disponible))
                 horaSeleccionada = null;   // alguien la ha reservado mientras tanto
-            lblSeleccion.Text = horaSeleccionada is int hs ? $"Hora seleccionada: {hs:00}:00" : "Hora seleccionada: ninguna";
+            MostrarSeleccion();
+        }
+
+        /// <summary>Colores de cada hora: verde claro = libre, rojo claro = ocupada, gris = pasada o cerrada, verde = elegida.</summary>
+        private static void PintarBotonHora(Button boton, bool libre, bool noDisponible, bool elegida)
+        {
+            (Color fondo, Color texto, Color borde) =
+                elegida      ? (Verde, Color.White, Verde) :
+                libre        ? (Color.FromArgb(218, 240, 230), Tinta, Color.FromArgb(160, 208, 185)) :
+                noDisponible ? (Color.FromArgb(230, 233, 237), Color.FromArgb(120, 130, 140), Color.FromArgb(200, 207, 214)) :
+                               (Color.FromArgb(248, 220, 216), Color.FromArgb(150, 40, 30), Color.FromArgb(230, 170, 160));
+            boton.BackColor = fondo;
+            boton.ForeColor = texto;
+            boton.FlatAppearance.BorderColor = borde;
+            boton.FlatAppearance.BorderSize = elegida ? 2 : 1;
+        }
+
+        /// <summary>Texto de la hora elegida con su precio.</summary>
+        private void MostrarSeleccion()
+        {
+            decimal precio = (decimal)((cmbInstalaciones.SelectedItem as Instalacion)?.PrecioHora ?? 0);
+            lblSeleccion.Text = horaSeleccionada is int h
+                ? $"Hora seleccionada: {h:00}:00 - {h + 1:00}:00  ·  {precio:0.00} €"
+                : "Hora seleccionada: ninguna";
             btnReservar.Enabled = horaSeleccionada != null;
         }
 
         private void SeleccionarHora(int hora)
         {
             horaSeleccionada = hora;
-            foreach (Button b in flpHoras.Controls.OfType<Button>())
-                b.FlatAppearance.BorderSize = (int)b.Tag! == hora ? 4 : 0;
-            lblSeleccion.Text = $"Hora seleccionada: {hora:00}:00";
-            btnReservar.Enabled = true;
+            foreach (Button b in flpHoras.Controls.OfType<Button>().Where(b => b.Enabled))
+                PintarBotonHora(b, libre: true, noDisponible: false, elegida: (int)b.Tag! == hora);
+            MostrarSeleccion();
         }
 
         private async void btnReservar_Click(object? sender, EventArgs e)
@@ -527,6 +556,50 @@ namespace SportReserve.Cliente.Formularios
         }
 
         // ==================================================================
+        //  Administración: TODAS las reservas (de cualquier usuario)
+        // ==================================================================
+
+        private async void btnRefrescarTodas_Click(object? sender, EventArgs e) => await CargarTodasReservasAsync();
+
+        private async Task CargarTodasReservasAsync()
+        {
+            if (api == null) return;
+            await EjecutarAsync("Cargando todas las reservas...", async () =>
+            {
+                // GET /api/reservas  (sin ?usuario= → devuelve las de todos)
+                int? seleccionada = ReservaSeleccionadaAdmin()?.Id;
+                todasReservas = (await Api.ConsultarReservasAsync(null)).ToList();
+                var nombres = instalaciones.ToDictionary(i => i.Id, i => i.Nombre);
+                dgvTodasReservas.DataSource = todasReservas
+                    .Select(r => new FilaReservaAdmin(r, nombres.TryGetValue(r.InstalacionId, out var n) ? n : $"#{r.InstalacionId}"))
+                    .ToList();
+                SeleccionarFila(dgvTodasReservas, seleccionada);
+                lblTodas.Text = $"TODAS LAS RESERVAS ({todasReservas.Count})";
+            });
+            btnCancelarTodas.Enabled = ReservaSeleccionadaAdmin() != null;
+        }
+
+        private Reserva? ReservaSeleccionadaAdmin()
+        {
+            if (dgvTodasReservas.CurrentRow?.DataBoundItem is not FilaReservaAdmin fila) return null;
+            return todasReservas.FirstOrDefault(r => r.Id == fila.Id);
+        }
+
+        private void dgvTodasReservas_SelectionChanged(object? sender, EventArgs e) =>
+            btnCancelarTodas.Enabled = ReservaSeleccionadaAdmin() != null;
+
+        private async void btnCancelarTodas_Click(object? sender, EventArgs e)
+        {
+            if (ReservaSeleccionadaAdmin() is not Reserva r) return;
+            if (MessageBox.Show(this, $"¿Cancelar la reserva nº {r.Id} de {r.Usuario} ({r.Fecha:dd/MM/yyyy}, {r.Hora:00}:00)?",
+                    "Cancelar reserva (administración)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+
+            // DELETE /api/reservas/{id}
+            await EjecutarAsync("Cancelando...", () => Api.EliminarReservaAsync(r.Id));
+            await CargarTodasReservasAsync();
+        }
+
+        // ==================================================================
         //  Utilidades
         // ==================================================================
 
@@ -541,6 +614,23 @@ namespace SportReserve.Cliente.Formularios
             MessageBox.Show(this, "Escribe tu nombre de usuario arriba.", "Usuario", MessageBoxButtons.OK, MessageBoxIcon.Information);
             txtUsuario.Focus();
             return false;
+        }
+
+        /// <summary>Aspecto común de las tablas: cabecera oscura, filas alternas y altura cómoda.</summary>
+        private void EstilarTabla(DataGridView tabla)
+        {
+            tabla.EnableHeadersVisualStyles = false;
+            tabla.ColumnHeadersDefaultCellStyle.BackColor = Tinta;
+            tabla.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            tabla.ColumnHeadersDefaultCellStyle.SelectionBackColor = Tinta;
+            tabla.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+            tabla.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            tabla.ColumnHeadersHeight = LogicalToDeviceUnits(36);
+            tabla.RowTemplate.Height = LogicalToDeviceUnits(30);
+            tabla.AlternatingRowsDefaultCellStyle.BackColor = Fondo;
+            tabla.DefaultCellStyle.SelectionBackColor = Verde;
+            tabla.DefaultCellStyle.SelectionForeColor = Color.White;
+            tabla.GridColor = Color.FromArgb(220, 226, 230);
         }
 
         private static void SeleccionarFila(DataGridView grid, int? id)
@@ -620,6 +710,26 @@ namespace SportReserve.Cliente.Formularios
             [DisplayName("Hora")] public string Hora { get; }
             [DisplayName("Precio")] public string Precio { get; }
             [DisplayName("Estado")] public string Estado { get; }
+        }
+
+        internal sealed class FilaReservaAdmin : IConId
+        {
+            public FilaReservaAdmin(Reserva r, string instalacion)
+            {
+                Id = r.Id;
+                Usuario = r.Usuario;
+                Instalacion = instalacion;
+                Fecha = r.Fecha.ToString("ddd dd/MM/yyyy");
+                Hora = $"{r.Hora:00}:00 - {r.Hora + 1:00}:00";
+                Precio = $"{r.Precio:0.00} €";
+            }
+
+            [DisplayName("Nº")] public int Id { get; }
+            [DisplayName("Usuario")] public string Usuario { get; }
+            [DisplayName("Instalación")] public string Instalacion { get; }
+            [DisplayName("Día")] public string Fecha { get; }
+            [DisplayName("Hora")] public string Hora { get; }
+            [DisplayName("Importe")] public string Precio { get; }
         }
 
         internal sealed class FilaInstalacion : IConId

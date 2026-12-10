@@ -179,7 +179,7 @@ namespace SportReserve.Servidor.Datos
                 db.Reservas.Add(reserva);
                 await GuardarReservaAsync(reserva);      // INSERT INTO Reservas ...
 
-                log.LogInformation("Reserva {Id}: {Usuario} · instalación {Inst} · {Fecha} {Hora}:00",
+                log.LogInformation("Reserva {Id}: {Usuario} · instalación {Inst} · {Fecha:dd/MM/yyyy} {Hora:00}:00",
                     reserva.Id, reserva.Usuario, reserva.InstalacionId, reserva.Fecha, reserva.Hora);
                 return reserva;
             });
